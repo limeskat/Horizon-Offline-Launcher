@@ -30,8 +30,12 @@
 - **No account is required.** Play starts the game offline under your own name, and everything works without one: mods, resource packs, shaders, instances, servers, friends. These builds have no Microsoft sign-in at all.
 - **Your own skin and cape.** Pick a skin PNG (classic or slim arms) and a cape PNG in Settings → Account: you wear them in single player and on servers that send no skin of their own.
 - **You can pick your own jar.** "Choose jar…" takes a `26.3.jar` from anywhere: TLauncher, your Downloads folder, a USB stick. Without a choice, the launcher finds it by itself in the folders of the official launcher, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher, Dawn and SKLauncher.
-- **Updates come from this repository only.** The launcher and the game update themselves from its releases, signed with its own key, so an upstream update can't bring the account requirement back.
-- **Horizon's latest fixes.** The game is built from Horizon's current Nightly with this fork's changes on top.
+- **Launcher updates come from this repository only.** The launcher updates itself from its own
+  releases, signed with its own key, so an upstream launcher update can't bring the account
+  requirement back. The game is this fork's build or Horizon's own signed Nightly, whichever is newer.
+- **Horizon's latest fixes.** The latest Horizon Nightly is installed directly when this fork has not
+  published a newer build, and this fork's builds are made from Horizon's Nightly with this fork's
+  changes on top.
 - **A real Windows installer**, or one command on any system, with desktop and Start menu shortcuts.
 
 Everything else works as in Horizon: mods, resource packs, instances, servers, playing with friends by invite code.
@@ -99,7 +103,7 @@ Your offline name is changed with the player button at the top right; its skin i
 
 **Where are my worlds?** Where the official Horizon launcher keeps them: both use the same data folder, so worlds, instances and settings are shared.
 
-**How do I update?** The launcher does it by itself: it updates itself and offers new game versions from this repository's releases. Launchers 1.0.x never update themselves: run the installer (or the install command) once more to get one that does. Worlds and settings stay.
+**How do I update?** The launcher does it by itself: it updates itself and offers new game versions from this repository's releases and Horizon's own signed Nightlies, whichever is newer. Launchers 1.0.x never update themselves: run the installer (or the install command) once more to get one that does. Worlds and settings stay.
 
 ## Building from source
 
@@ -127,8 +131,9 @@ GitHub Actions builds Windows, Linux and macOS (Apple Silicon and Intel):
 
 - A `launcher@1.4.4` tag: the launcher, with the Windows installer and the install scripts. It becomes the repository's latest release.
 - The game, like Horizon, ships as Nightlies: running the `game` workflow puts this fork's client into Horizon's current Nightly files and publishes them as the `nightly` pre-release, "Nightly <date> · <commit>". The previous one stays a week as `nightly-<date>`.
+- The launcher also reads Horizon's own repository (`horizon-rust/horizon`) and installs its signed Nightly when it is newer than this fork's build, verified with Horizon's public release key.
 
-Both are signed with the repository's key (the `RELEASE_SIGNING_KEY` secret); launchers refuse anything else.
+This fork's launcher and game builds are signed with the repository's key (the `RELEASE_SIGNING_KEY` secret); launchers refuse anything else.
 
 ## How it differs from Horizon
 
@@ -139,9 +144,9 @@ Both are signed with the repository's key (the `RELEASE_SIGNING_KEY` secret); la
 | Windows installer | no, a zip | yes, Setup.exe |
 | Your own jar file | no, launcher folders only | yes, "Choose jar…" |
 | Launcher updates | automatic, from Horizon | automatic, from this repository |
-| The game | Horizon releases | Horizon releases with this fork's client |
+| The game | Horizon releases | Horizon's signed Nightlies (latest installable directly) and this fork's builds |
 
-The launcher's changes: `launcher/src/account.rs` (signing in is no longer required), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (the UI), `launcher/src/backend.rs` (releases from this repository). In the game: `crates/horizon-protocol/src/frame.rs` (compressed packets as vanilla reads them), `crates/horizon-client/src/skins.rs` (the offline skin). The installer: `packaging/windows/setup.iss`.
+The launcher's changes: `launcher/src/account.rs` (signing in is no longer required), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (the UI), `launcher/src/backend.rs` (releases from this repository and Horizon's own signed Nightlies). In the game: `crates/horizon-protocol/src/frame.rs` (compressed packets as vanilla reads them), `crates/horizon-client/src/skins.rs` (the offline skin). The installer: `packaging/windows/setup.iss`.
 
 ## Credits and license
 
@@ -168,8 +173,8 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 - **Аккаунт не нужен.** «Играть» запускает игру офлайн под вашим ником, и без аккаунта работает всё: моды, ресурс-паки, шейдеры, сборки, серверы, друзья. Входа через Microsoft в этих сборках нет вообще.
 - **Свой скин и плащ.** PNG скина (обычные или тонкие руки) и PNG плаща выбираются в «Настройки → Аккаунт»: они видны на вас в одиночной игре и на серверах, которые не дают свой скин.
 - **Можно выбрать свой jar.** Кнопка «Выбрать jar…» берёт файл `26.3.jar` откуда угодно: из TLauncher, папки «Загрузки» или с флешки. Без выбора лаунчер сам ищет его в папках официального лаунчера, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher, Dawn и SKLauncher.
-- **Обновления только из этого репозитория.** Лаунчер и игра обновляются сами из его релизов, подписанных своим ключом, поэтому официальное обновление не вернёт обязательный вход.
-- **Свежие исправления Horizon.** Игра собирается из текущего Nightly Horizon с изменениями этого форка поверх.
+- **Обновления лаунчера только из этого репозитория.** Лаунчер обновляется сам из своих релизов, подписанных своим ключом, поэтому официальное обновление лаунчера не вернёт обязательный вход. Игра — сборка этого форка или подписанный Nightly Horizon, что новее.
+- **Свежие исправления Horizon.** Последний Nightly Horizon устанавливается напрямую, если этот форк ещё не выпустил сборку новее, а сборки форка делаются из текущего Nightly Horizon с изменениями этого форка поверх.
 - **Настоящий установщик для Windows** или одна команда на любой системе. Ярлыки на рабочем столе и в меню «Пуск» создаются сами.
 
 Всё остальное — как в Horizon: моды, ресурс-паки, сборки, серверы, игра с друзьями по коду.
@@ -237,7 +242,7 @@ curl -fsSL https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest
 
 **Где мои миры?** Там же, где у официального лаунчера Horizon: обе программы используют одну папку данных, так что миры, сборки и настройки общие.
 
-**Как обновиться?** Лаунчер делает это сам: обновляется и предлагает новые версии игры из релизов этого репозитория. Лаунчеры 1.0.x сами не обновляются: запустите установщик (или команду установки) ещё раз, чтобы получить тот, что умеет. Миры и настройки останутся на месте.
+**Как обновиться?** Лаунчер делает это сам: обновляется и предлагает новые версии игры из релизов этого репозитория и подписанные Nightly Horizon, что новее. Лаунчеры 1.0.x сами не обновляются: запустите установщик (или команду установки) ещё раз, чтобы получить тот, что умеет. Миры и настройки останутся на месте.
 
 ### Сборка из исходников
 
@@ -265,8 +270,9 @@ GitHub Actions собирает Windows, Linux и macOS (Apple Silicon и Intel)
 
 - Тег `launcher@1.4.4` — лаунчер, с установщиком для Windows и скриптами установки. Становится последним релизом репозитория.
 - Игра, как и у Horizon, выходит Nightly-сборками: запуск workflow `game` кладёт клиент этого форка в файлы текущего Nightly Horizon и публикует их пре-релизом `nightly`, «Nightly <дата> · <коммит>». Предыдущий хранится неделю как `nightly-<дата>`.
+- Лаунчер также читает репозиторий самого Horizon (`horizon-rust/horizon`) и устанавливает его подписанный Nightly, если тот новее сборки этого форка, проверяя подпись публичным ключом релизов Horizon.
 
-Оба подписываются ключом репозитория (секрет `RELEASE_SIGNING_KEY`), всё остальное лаунчеры отвергают.
+Сборки лаунчера и игры этого форка подписываются ключом репозитория (секрет `RELEASE_SIGNING_KEY`), всё остальное лаунчеры отвергают.
 
 ### Чем отличается от Horizon
 
@@ -277,9 +283,9 @@ GitHub Actions собирает Windows, Linux и macOS (Apple Silicon и Intel)
 | Установщик для Windows | нет, zip | да, Setup.exe |
 | Свой jar-файл | нет, только папки лаунчеров | да, кнопка «Выбрать jar…» |
 | Обновление лаунчера | само, из Horizon | само, из этого репозитория |
-| Игра | релизы Horizon | релизы Horizon с клиентом этого форка |
+| Игра | релизы Horizon | релизы Horizon (последняя Nightly) и сборки этого форка |
 
-Изменения лаунчера: `launcher/src/account.rs` (вход больше не обязателен), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (интерфейс), `launcher/src/backend.rs` (релизы из этого репозитория). В игре: `crates/horizon-protocol/src/frame.rs` (сжатые пакеты читаются как в ванилле), `crates/horizon-client/src/skins.rs` (офлайн-скин). Установщик: `packaging/windows/setup.iss`.
+Изменения лаунчера: `launcher/src/account.rs` (вход больше не обязателен), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (интерфейс), `launcher/src/backend.rs` (релизы из этого репозитория и подписанные Nightly Horizon). В игре: `crates/horizon-protocol/src/frame.rs` (сжатые пакеты читаются как в ванилле), `crates/horizon-client/src/skins.rs` (офлайн-скин). Установщик: `packaging/windows/setup.iss`.
 
 ### Благодарности и лицензия
 

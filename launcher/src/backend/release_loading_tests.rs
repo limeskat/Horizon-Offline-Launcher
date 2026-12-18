@@ -30,14 +30,19 @@ fn installed_fixture() -> Vec<String> {
 
 // The former startup paths: each decodes its own response; the update path parses games again.
 fn baseline(load: impl Fn() -> Result<serde_json::Value, String>) -> (Vec<Release>, Updates) {
-    let releases = parse_releases(&load().unwrap(), ASSET, is_game_tag);
+    let releases = parse_releases(&load().unwrap(), ASSET, is_game_tag, REPO);
     let list = load().unwrap();
     let updates = Updates {
         horizon: horizon_update(
-            &parse_releases(&list, ASSET, is_game_tag),
+            &parse_releases(&list, ASSET, is_game_tag, REPO),
             &installed_fixture(),
         ),
-        launcher: launcher_update(&parse_releases(&list, LAUNCHER_ASSET, is_launcher_tag)),
+        launcher: launcher_update(&parse_releases(
+            &list,
+            LAUNCHER_ASSET,
+            is_launcher_tag,
+            REPO,
+        )),
     };
     (releases, updates)
 }
@@ -46,8 +51,9 @@ fn shared(load: impl FnOnce() -> Result<serde_json::Value, String>) -> (Vec<Rele
     let mut releases = None;
     let updates = releases_and_updates_with(
         load,
+        || serde_json::json!([]),
         installed_fixture,
-        |list| parse_releases(list, LAUNCHER_ASSET, is_launcher_tag),
+        |list| parse_releases(list, LAUNCHER_ASSET, is_launcher_tag, REPO),
         |r| releases = Some(r.unwrap()),
     )
     .unwrap();
@@ -82,6 +88,7 @@ fn errors_reach_releases_and_updates_without_fallback() {
         let mut published = None;
         let result = releases_and_updates_with(
             || Err(error.into()),
+            || serde_json::json!([]),
             || panic!("no installed scan after failure"),
             |_| panic!("no fallback after failure"),
             |r| published = Some(r),
@@ -96,6 +103,7 @@ fn publish_games_before_older_launcher_fallback() {
     let events = RefCell::new(Vec::new());
     let result = releases_and_updates_with(
         || Ok(serde_json::json!([{"tag_name": "v2026.10.14", "assets": []}])),
+        || serde_json::json!([]),
         Vec::new,
         |list| {
             launcher_releases_in_with(list, |url| {
@@ -133,6 +141,7 @@ fn failed_launcher_fallback_keeps_game_result_and_checks_stay_fresh() {
                 requests.fetch_add(1, Ordering::Relaxed);
                 Ok(serde_json::json!([{"tag_name": format!("v2026.10.{day}")}]))
             },
+            || serde_json::json!([]),
             Vec::new,
             |list| launcher_releases_in_with(list, |_| Err("offline".into())),
             |r| published = Some(r.unwrap()),
@@ -142,6 +151,81 @@ fn failed_launcher_fallback_keeps_game_result_and_checks_stay_fresh() {
         assert!(updates.launcher.is_none());
     }
     assert_eq!(requests.load(Ordering::Relaxed), 2);
+}
+
+/// Horizon's own Nightly is listed and offered as the game update when it is newer than this
+/// fork's builds. Launcher updates still come only from this fork's releases, never Horizon's.
+#[test]
+fn upstream_horizon_nightly_is_offered_when_newer_than_this_fork() {
+    let asset = ASSET.unwrap_or("unsupported");
+    let launcher_asset = LAUNCHER_ASSET.unwrap_or("unsupported");
+    let fork = serde_json::json!([
+        {"tag_name": own_tag(), "name": "Horizon Offline Launcher",
+         "assets": [{"name": launcher_asset, "browser_download_url": "https://example.test/launcher", "size": 1}]},
+        {"tag_name": "nightly", "name": "Nightly 2026-11-15 · 280c0ed", "prerelease": true,
+         "published_at": "2026-11-15T17:51:01Z",
+         "assets": [
+            {"name": asset, "browser_download_url": "https://example.test/fork", "size": 1},
+            {"name": "SHA256SUMS.v2.sig", "browser_download_url": "https://example.test/fork.v2.sig", "size": 1},
+         ]},
+    ]);
+    let upstream = serde_json::json!([
+        {"tag_name": "launcher@99.0.0", "name": "Horizon launcher 99.0.0",
+         "assets": [{"name": launcher_asset, "browser_download_url": "https://example.test/up-launcher", "size": 1}]},
+        {"tag_name": "nightly", "name": "Nightly 2026-12-13 · 7ec3f5b", "prerelease": true,
+         "published_at": "2026-12-14T01:08:56Z",
+         "assets": [
+            {"name": asset, "browser_download_url": "https://example.test/upstream", "size": 1},
+            {"name": "SHA256SUMS.v2.sig", "browser_download_url": "https://example.test/upstream.v2.sig", "size": 1},
+         ]},
+        {"tag_name": "v0.2.97", "name": "Horizon 0.2.97",
+         "assets": [{"name": asset, "browser_download_url": "https://example.test/old", "size": 1}]},
+    ]);
+    let releases = game_releases_both_with(&fork, &upstream, ASSET, GAME_FALLBACK);
+    assert_eq!(
+        releases
+            .iter()
+            .map(|r| (r.tag.as_str(), r.repo.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("nightly-2026-12-13-7ec3f5b", UPSTREAM_REPO),
+            ("nightly-2026-11-15-280c0ed", REPO),
+            ("v0.2.97", UPSTREAM_REPO),
+        ]
+    );
+    let updates = releases_and_updates_with(
+        || Ok(fork.clone()),
+        || upstream.clone(),
+        || vec!["nightly-2026-11-15-280c0ed".to_string()],
+        launcher_releases_in,
+        |_| {},
+    )
+    .unwrap();
+    let horizon = updates
+        .horizon
+        .expect("the newer upstream Nightly is offered");
+    assert_eq!(horizon.tag, "nightly-2026-12-13-7ec3f5b");
+    assert_eq!(horizon.repo, UPSTREAM_REPO);
+    assert_eq!(horizon.nightly.as_deref(), Some("nightly"));
+    assert!(
+        updates.launcher.is_none(),
+        "Horizon's launcher release is never an update for this launcher"
+    );
+}
+
+/// A Nightly from Horizon's repository without SHA256SUMS.v2.sig stays listed, never offered.
+#[test]
+fn an_unsigned_upstream_nightly_is_never_offered() {
+    let asset = ASSET.unwrap_or("unsupported");
+    let upstream = serde_json::json!([
+        {"tag_name": "nightly", "name": "Nightly 2026-12-13 · 7ec3f5b", "prerelease": true,
+         "published_at": "2026-12-14T01:08:56Z",
+         "assets": [{"name": asset, "browser_download_url": "https://example.test/up", "size": 1}]},
+    ]);
+    let releases = game_releases_both_with(&serde_json::json!([]), &upstream, ASSET, GAME_FALLBACK);
+    assert_eq!(releases.len(), 1);
+    assert!(releases[0].prerelease, "listed, never an update");
+    assert!(horizon_update(&installable_updates(&releases), &[]).is_none());
 }
 
 #[test]
@@ -165,19 +249,25 @@ fn benchmark_shared_startup_response() {
     let concurrent_old = || {
         std::thread::scope(|scope| {
             let releases = scope.spawn(|| {
-                parse_releases(&load(Duration::from_millis(5)).unwrap(), ASSET, is_game_tag)
+                parse_releases(
+                    &load(Duration::from_millis(5)).unwrap(),
+                    ASSET,
+                    is_game_tag,
+                    REPO,
+                )
             });
             let updates = scope.spawn(|| {
                 let list = load(Duration::from_millis(5)).unwrap();
                 Updates {
                     horizon: horizon_update(
-                        &parse_releases(&list, ASSET, is_game_tag),
+                        &parse_releases(&list, ASSET, is_game_tag, REPO),
                         &installed_fixture(),
                     ),
                     launcher: launcher_update(&parse_releases(
                         &list,
                         LAUNCHER_ASSET,
                         is_launcher_tag,
+                        REPO,
                     )),
                 }
             });

@@ -16,8 +16,9 @@ The opening, then Play ([clip](docs/opening.webm)):
 
 ## What it does
 
-- **Versions**: lists the published builds of horizon-rust/horizon (the current Nightly, the last
-  week's, then the releases from before), installs the build for this platform into its own
+- **Versions**: lists the published builds of this fork and horizon-rust/horizon (their newest
+  Nightly first, so the latest Horizon is installable here, then the last week's and the releases
+  from before), installs the build for this platform into its own
   folder, and removes it again. **Import a game build…** takes a `horizon-client` you have (one
   built on your fork's Actions, or the zip holding it) and installs it as `imported-<date>-<sha>`:
   a copy of the selected release or Nightly's folder, game files included, with that program as the
@@ -257,16 +258,18 @@ page `servers.json` (the list), `servers/<name>/` (the servers created there) an
   won't launch an installed build that conflicts with a manual choice. `horizon-launcher settings
   game-architecture auto|x64|arm64`.
 - **Updates**: Horizon ships only the Nightly (since 2026-10-28, docs/release-flow.md). The
-  launcher installs the current one (the `nightly` pre-release, checksums signed for the Nightly
-  channel) as `nightly-<date>-<commit>` and selects it when the player was on a Nightly, on the
+  launcher installs the current one, from this fork's releases or Horizon's own signed Nightlies
+  (`horizon-rust/horizon`, verified with upstream's release keys in `release-keys.txt`), whichever
+  is newer: the `nightly` pre-release, checksums signed for the Nightly channel and its own
+  version, as `nightly-<date>-<commit>`. It is selected when the player was on a Nightly, on the
   newest release or on nothing; a version picked by hand or pinned by an instance stays, and so
-  does an imported build. Older
-  Nightlies are removed once nothing plays them. Worlds are never touched: they live in the game's
-  folder, not in a version's. The last week's Nightlies (`nightly-<date>`), the `vX.Y.Z`
-  releases and the old Alpha pre-releases stay on the Versions page to install by hand, never as
-  an update. The "Nightly builds" setting and its `nightly` key are gone (an old key is ignored);
-  its "Nightly" instance stays and keeps following the Nightly. The `update_channel` and
-  `beta_builds` keys older launchers wrote are ignored and dropped on the next save.
+  does an imported build. Older Nightlies are removed once nothing plays them. Worlds are never
+  touched: they live in the game's folder, not in a version's. The last week's Nightlies
+  (`nightly-<date>`), the `vX.Y.Z` releases and the old Alpha pre-releases stay on the Versions
+  page to install by hand, never as an update. The "Nightly builds" setting and its `nightly` key
+  are gone (an old key is ignored); its "Nightly" instance stays and keeps following the Nightly.
+  The `update_channel` and `beta_builds` keys older launchers wrote are ignored and dropped on the
+  next save.
 - **Game arguments**: extra arguments added to the game's command line (for example
   `--server-thread`), one line where quotes group a word with spaces. They are appended after the
   launcher's own arguments, kept as `game_args` in `settings.json`, and apply the next time the
@@ -297,7 +300,10 @@ macOS keeps its native traffic-light controls.
 ## Updates
 
 The launcher looks for a newer Nightly when it starts and every 30 minutes while it is open, and
-shows a small "available, Install" line on Play.
+shows a small "available, Install" line on Play. Each check reads this fork's releases and
+Horizon's own (`horizon-rust/horizon`), listing both into one newest-first Versions page; either
+repository's signed Nightly is installed when it is newer (upstream's checksums are verified with
+Horizon's public keys in `release-keys.txt`).
 
 The launcher replaces itself with newer `launcher@` releases of this repository
 (`backend::REPO`), never with upstream's, whose account requirement would come back.

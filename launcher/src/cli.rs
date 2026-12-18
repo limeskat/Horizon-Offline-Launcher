@@ -703,13 +703,13 @@ impl SourceArg {
 enum Cmd {
     /// Write a shell completion script to stdout
     Completions { shell: clap_complete::Shell },
-    /// List Horizon releases, or the installed versions
+    /// List Horizon releases (this fork's and Horizon's own Nightlies), or the installed versions
     Versions {
         /// Only the versions installed here (no network)
         #[arg(long)]
         installed: bool,
     },
-    /// Download and install a release (a tag such as v2026.10.13, or "latest")
+    /// Download and install a release (a tag such as nightly-2026-12-13-7ec3f5b or v2026.10.13, or "latest")
     Install { tag: String },
     /// Remove an installed version
     Remove { tag: String },

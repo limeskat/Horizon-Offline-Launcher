@@ -514,6 +514,7 @@ mod tests {
     fn release(tag: &str, name: &str, date: &str, nightly: bool, body: &str) -> Release {
         Release {
             tag: tag.into(),
+            repo: backend::REPO.into(),
             name: name.into(),
             body: body.into(),
             date: date.into(),

@@ -111,6 +111,7 @@ mod tests {
     fn release(name: &str, date: &str) -> Release {
         Release {
             tag: NIGHTLY.into(),
+            repo: backend::REPO.into(),
             name: name.into(),
             body: String::new(),
             date: date.into(),

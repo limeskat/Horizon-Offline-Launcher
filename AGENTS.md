@@ -14,9 +14,11 @@ This is **Horizon Offline Launcher** (`gerdaroot/Horizon-Offline-Launcher`), a f
   Prism's folder; a lone jar (copied to Downloads) takes the libraries and assets of a launcher folder
   that has 26.3 (`backend::minecraft_folders`). AstralRinth (`AstralRinthApp`) is searched like the
   Modrinth App.
-- Updates come only from this fork (`backend::REPO`, also `horizon-server`'s update.rs), signed with
-  its own key (`crates/horizon-release-sign/release-keys.txt`; the private key is the repository's
-  `RELEASE_SIGNING_KEY` secret). The launcher updates itself unless `HORIZON_LAUNCHER_NO_SELF_UPDATE=1`.
+- Launcher updates come only from this fork (`backend::REPO`, also `horizon-server`'s update.rs),
+  signed with its own key, so an upstream launcher update can't bring the account requirement back.
+  Game builds are listed from this fork and from upstream `horizon-rust/horizon`, whose signed Nightlies
+  are verified with upstream's public keys in `crates/horizon-release-sign/release-keys.txt`
+  (`Release.repo`, `signed::asset_url`); the newer Nightly installs as the game's update.
 - Releases: a `launcher@X.Y.Z` tag runs `.github/workflows/launcher.yml` (the launcher, GitHub's
   "latest" release, with the Windows installer `Horizon-Offline-Launcher-Setup.exe` from
   `packaging/windows/setup.iss`, install.ps1 and install.sh). The game ships as Nightlies, as

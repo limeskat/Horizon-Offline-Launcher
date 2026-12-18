@@ -9,10 +9,13 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
-/// Game and launcher releases come from this fork (signed with its own key, release-keys.txt),
-/// never from upstream's `horizon-rust/horizon`: those would bring the account gate back.
+/// This fork's repository: its releases update the launcher, and its game builds are listed beside
+/// Horizon's own signed Nightlies ([`UPSTREAM_REPO`]). Upstream's launcher releases are never
+/// installed: those would bring the account gate back.
 pub const REPO: &str = "gerdaroot/Horizon-Offline-Launcher";
-/// Horizon's own repository: native mods' sources and commits this fork doesn't have come from it.
+/// Horizon's own repository: the game's signed Nightlies are installed from it when they are newer
+/// than this fork's builds; native mods' sources and commits this fork doesn't have come from it
+/// too.
 pub const UPSTREAM_REPO: &str = "horizon-rust/horizon";
 pub const README_URL: &str =
     "https://github.com/gerdaroot/Horizon-Offline-Launcher/blob/main/launcher/README.md";
@@ -38,6 +41,9 @@ const fn version_or(injected: Option<&'static str>) -> &'static str {
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Release {
     pub tag: String,
+    /// The repository that publishes it: this fork's ([`REPO`]), or Horizon's own
+    /// ([`UPSTREAM_REPO`]) for the Nightlies it ships.
+    pub repo: String,
     pub name: String,
     pub body: String,
     pub date: String,
@@ -680,19 +686,32 @@ pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
     release_order(a).cmp(&release_order(b))
 }
 
-/// Every published release of the repository, both kinds, as GitHub's JSON (kept on disk with its
+/// Every published release of `repo`, both kinds, as GitHub's JSON (kept on disk with its
 /// ETag, and read through Kira's mirror past GitHub's rate limit: [`crate::github`]).
-fn release_list() -> Result<serde_json::Value, String> {
+fn release_list_of(repo: &str) -> Result<serde_json::Value, String> {
     crate::github::json(&format!(
-        "https://api.github.com/repos/{REPO}/releases?per_page=100"
+        "https://api.github.com/repos/{repo}/releases?per_page=100"
     ))
 }
 
-/// The releases in `list` whose tag passes `keep`, newest first, with the asset named `asset`.
+/// This fork's published releases, both kinds.
+fn release_list() -> Result<serde_json::Value, String> {
+    release_list_of(REPO)
+}
+
+/// Horizon's own published releases: its signed Nightlies, installed when they are newer than
+/// anything this fork publishes ([`game_releases_both`]).
+fn upstream_release_list() -> Result<serde_json::Value, String> {
+    release_list_of(UPSTREAM_REPO)
+}
+
+/// The releases in `list` whose tag passes `keep`, newest first, with the asset named `asset`,
+/// published by `repo`.
 pub(crate) fn parse_releases(
     list: &serde_json::Value,
     asset: Option<&str>,
     keep: fn(&str) -> bool,
+    repo: &str,
 ) -> Vec<Release> {
     let mut out = Vec::new();
     for r in list.as_array().into_iter().flatten() {
@@ -710,6 +729,7 @@ pub(crate) fn parse_releases(
         });
         out.push(Release {
             tag: tag.into(),
+            repo: repo.into(),
             name: r["name"].as_str().unwrap_or_default().into(),
             body: r["body"].as_str().unwrap_or_default().replace("\r\n", "\n"),
             date: r["published_at"]
@@ -738,14 +758,26 @@ fn is_launcher_tag(tag: &str) -> bool {
 
 /// Published Horizon builds, newest first: the current Nightly (the only build Horizon ships since
 /// 2026-10-28, docs/release-flow.md), the last week's Nightlies, then the releases from before.
-/// Drafts never reach the anonymous API, and launcher releases are left out.
+/// This fork's builds and Horizon's own signed Nightlies are listed together, so the latest
+/// Horizon Nightly can be installed when this fork has not published a newer build. Drafts never
+/// reach the anonymous API, and launcher releases are left out.
 pub fn releases() -> Result<Vec<Release>, String> {
-    Ok(game_releases(&release_list()?))
+    let fork = release_list()?;
+    Ok(match upstream_release_list() {
+        Ok(upstream) => game_releases_both(&fork, &upstream),
+        Err(_) => game_releases(&fork),
+    })
 }
 
-/// The game's builds in `list`, newest first. A Nightly is listed under the version it installs as
-/// ([`crate::nightly::version_of`]); only the current one (`nightly`) is an update.
+/// This fork's game builds in `list`, newest first. A Nightly is listed under the version it
+/// installs as ([`crate::nightly::version_of`]); only the current one (`nightly`) is an update.
 pub(crate) fn game_releases(list: &serde_json::Value) -> Vec<Release> {
+    let (asset, fallback) = game_assets();
+    game_releases_in(list, asset, fallback, REPO)
+}
+
+/// The game asset this platform installs from, and the one a release without it falls back to.
+fn game_assets() -> (Option<&'static str>, Option<&'static str>) {
     let settings = Settings::load();
     let assets = game_assets_for(
         std::env::consts::OS,
@@ -753,24 +785,26 @@ pub(crate) fn game_releases(list: &serde_json::Value) -> Vec<Release> {
         std::env::consts::ARCH,
         settings.game_architecture,
     );
-    let (asset, fallback) = assets.map_or((ASSET, GAME_FALLBACK), |(asset, fallback)| {
+    assets.map_or((ASSET, GAME_FALLBACK), |(asset, fallback)| {
         (Some(asset), fallback)
-    });
-    game_releases_with(list, asset, fallback)
+    })
 }
 
-/// [`game_releases`] for one platform's asset, and the one it installs from a release that has
-/// none of its own ([`GAME_FALLBACK`]).
-fn game_releases_with(
+/// One repository's game builds. `repo` is where their checksums and signatures are published.
+fn game_releases_in(
     list: &serde_json::Value,
     asset: Option<&str>,
     fallback: Option<&str>,
+    repo: &str,
 ) -> Vec<Release> {
     let keep = |tag: &str| is_game_tag(tag) || horizon_release_sign::is_nightly(tag);
-    let mut out = parse_releases(list, asset, keep);
+    let mut out = parse_releases(list, asset, keep, repo);
     if fallback.is_some() {
         // The same releases in the same order: only the asset looked for differs.
-        for (r, other) in out.iter_mut().zip(parse_releases(list, fallback, keep)) {
+        for (r, other) in out
+            .iter_mut()
+            .zip(parse_releases(list, fallback, keep, repo))
+        {
             if r.asset.is_none() && r.tag == other.tag {
                 r.asset = other.asset;
             }
@@ -804,6 +838,25 @@ fn game_releases_with(
     out
 }
 
+/// Game builds from this fork and from Horizon's own repository, newest first: the latest signed
+/// Horizon Nightly is installable here even when this fork's release channel is behind.
+fn game_releases_both(fork: &serde_json::Value, upstream: &serde_json::Value) -> Vec<Release> {
+    let (asset, fallback) = game_assets();
+    game_releases_both_with(fork, upstream, asset, fallback)
+}
+
+fn game_releases_both_with(
+    fork: &serde_json::Value,
+    upstream: &serde_json::Value,
+    asset: Option<&str>,
+    fallback: Option<&str>,
+) -> Vec<Release> {
+    let mut out = game_releases_in(fork, asset, fallback, REPO);
+    out.extend(game_releases_in(upstream, asset, fallback, UPSTREAM_REPO));
+    out.sort_by(|a, b| compare_versions(&b.tag, &a.tag).then(a.prerelease.cmp(&b.prerelease)));
+    out
+}
+
 /// The launcher releases in `list` (the newest 100 releases). Game releases come out several times
 /// a day, so the newest launcher release can be older than all of those: then the newest
 /// `launcher@` and `launcher-v` tags are looked up one by one (a draft's tag is skipped: it has no
@@ -816,7 +869,7 @@ fn launcher_releases_in_with(
     list: &serde_json::Value,
     json: impl Fn(String) -> Result<serde_json::Value, String>,
 ) -> Vec<Release> {
-    let found = parse_releases(list, launcher_asset(), is_launcher_tag);
+    let found = parse_releases(list, launcher_asset(), is_launcher_tag, REPO);
     if found.iter().any(|r| r.asset.is_some()) {
         return found;
     }
@@ -836,6 +889,7 @@ fn launcher_releases_in_with(
                 &serde_json::json!([release]),
                 launcher_asset(),
                 is_launcher_tag,
+                REPO,
             );
             if one.iter().any(|r| r.asset.is_some()) {
                 return one;
@@ -1131,9 +1185,11 @@ pub(crate) fn fetch_small(url: &str) -> Result<Option<Vec<u8>>, String> {
     Ok(Some(body))
 }
 
-/// The SHA-256 the release's signed checksums give for `asset`, or why it must not be installed.
-fn signed_digest(tag: &str, asset: &str) -> Result<String, String> {
+/// The SHA-256 the release's signed checksums give for `asset` in `repo`, or why it must not be
+/// installed.
+fn signed_digest(repo: &str, tag: &str, asset: &str) -> Result<String, String> {
     crate::signed::digest(
+        repo,
         tag,
         asset,
         &horizon_release_sign::trusted_keys(),
@@ -1258,6 +1314,7 @@ pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> 
                     )
                 })?;
             crate::signed::nightly_digest(
+                &release.repo,
                 github_tag,
                 &version,
                 asset,
@@ -1265,7 +1322,7 @@ pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> 
                 fetch_small,
             )?
         }
-        None if is_game_tag(tag) => signed_digest(tag, asset)?,
+        None if is_game_tag(tag) => signed_digest(&release.repo, tag, asset)?,
         None => return Err(format!("{tag} is not a Horizon release.")),
     };
     install_as(
@@ -3355,17 +3412,25 @@ fn launcher_update_from(releases: &[Release], own: &str) -> Option<Release> {
         .cloned()
 }
 
-/// Load the game's release list and both update kinds from the same GitHub response.
-/// Publish the game releases before any fallback lookups for older launcher tags, so those
-/// lookups cannot hold up the release pages or opening animation. A list error reaches both.
+/// Load the game's release list (this fork's and Horizon's own) and both update kinds from the two
+/// GitHub responses. Publish the game releases before any fallback lookups for older launcher tags,
+/// so those lookups cannot hold up the release pages or opening animation. A fork list error
+/// reaches both; an unreachable upstream list leaves this fork's releases as they were.
 pub fn releases_and_updates(
     on_releases: impl FnOnce(Result<Vec<Release>, String>),
 ) -> Result<Updates, String> {
-    releases_and_updates_with(release_list, installed, launcher_releases_in, on_releases)
+    releases_and_updates_with(
+        release_list,
+        || upstream_release_list().unwrap_or_else(|_| serde_json::json!([])),
+        installed,
+        launcher_releases_in,
+        on_releases,
+    )
 }
 
 fn releases_and_updates_with(
     load: impl FnOnce() -> Result<serde_json::Value, String>,
+    load_upstream: impl FnOnce() -> serde_json::Value,
     installed: impl FnOnce() -> Vec<String>,
     launchers: impl FnOnce(&serde_json::Value) -> Vec<Release>,
     on_releases: impl FnOnce(Result<Vec<Release>, String>),
@@ -3377,13 +3442,15 @@ fn releases_and_updates_with(
             return Err(e);
         }
     };
-    let releases = game_releases(&list);
+    let upstream = load_upstream();
+    let releases = game_releases_both(&list, &upstream);
     let installed_versions = installed();
     let horizon = horizon_update(&installable_updates(&releases), &installed_versions)
         .or_else(|| architecture_update(&releases, &installed_versions));
     on_releases(Ok(releases));
     Ok(Updates {
         horizon,
+        // Launcher updates always come from this fork's own releases, never Horizon's.
         launcher: launcher_update(&launchers(&list)),
     })
 }
@@ -3963,7 +4030,7 @@ pub fn stage_update(release: &Release, progress: impl Fn(f32)) -> Result<Option<
     {
         return Ok(None);
     }
-    let sha256 = signed_digest(&release.tag, launcher_asset().unwrap_or_default())?;
+    let sha256 = signed_digest(REPO, &release.tag, launcher_asset().unwrap_or_default())?;
     let work = update_work_dir();
     remove_abandoned_stages(&work, std::time::SystemTime::now(), process_alive);
     let stage = new_stage_folder(&work)?;
@@ -5052,7 +5119,7 @@ pub fn {f}("
                 asset(x64, "https://example.test/v2026.11.04/horizon-windows-x64.zip")]},
             {"tag_name": "v2026.11.03", "assets": []},
         ]);
-        let releases = game_releases_with(&list, Some(arm), Some(x64));
+        let releases = game_releases_in(&list, Some(arm), Some(x64), REPO);
         let urls: Vec<_> = releases
             .iter()
             .map(|r| {
@@ -5069,7 +5136,7 @@ pub fn {f}("
         assert_eq!(installs, [Some(arm), Some(x64), None]);
 
         // An x64 launcher, on any Windows, never looks at the ARM64 build.
-        let x64_only = game_releases_with(&list, Some(x64), None);
+        let x64_only = game_releases_in(&list, Some(x64), None, REPO);
         assert!(x64_only[..2]
             .iter()
             .all(|r| r.asset.as_ref().unwrap().0.ends_with(x64)));
@@ -5170,7 +5237,7 @@ pub fn {f}("
             {"tag_name": "v2026.11.03", "assets": []}
         ]);
 
-        let arm_choice = game_releases_with(&list, Some(arm), Some(x64));
+        let arm_choice = game_releases_in(&list, Some(arm), Some(x64), REPO);
         assert_eq!(
             arm_choice
                 .iter()
@@ -5191,7 +5258,7 @@ pub fn {f}("
         );
         assert_eq!(asset_installed(&arm_choice[2], Some(arm), Some(x64)), None);
 
-        let x64_choice = game_releases_with(&list, Some(x64), None);
+        let x64_choice = game_releases_in(&list, Some(x64), None, REPO);
         assert!(x64_choice.iter().take(2).all(|release| release
             .asset
             .as_ref()
@@ -5309,7 +5376,7 @@ pub fn {f}("
             {"tag_name": "launcher@0.30.0", "assets": [asset(x64)]},
             {"tag_name": "launcher@0.29.0", "assets": [asset(x64), asset(arm)]},
         ]);
-        let releases = parse_releases(&list, Some(arm), is_launcher_tag);
+        let releases = parse_releases(&list, Some(arm), is_launcher_tag, REPO);
         assert!(launcher_update_from(&releases, "launcher@0.29.0").is_none());
         let update = launcher_update_from(&releases, "launcher@0.28.0").unwrap();
         assert_eq!(update.tag, "launcher@0.29.0");
@@ -5488,12 +5555,12 @@ pub fn {f}("
             {"tag_name": "v2026.10.13", "assets": []},
             {"tag_name": "launcher-v0.0.1", "draft": true, "assets": []},
         ]);
-        let game: Vec<_> = parse_releases(&list, ASSET, is_game_tag)
+        let game: Vec<_> = parse_releases(&list, ASSET, is_game_tag, REPO)
             .into_iter()
             .map(|r| r.tag)
             .collect();
         assert_eq!(game, ["v2026.10.13", "v2026.10.12"]);
-        let launcher: Vec<_> = parse_releases(&list, LAUNCHER_ASSET, is_launcher_tag)
+        let launcher: Vec<_> = parse_releases(&list, LAUNCHER_ASSET, is_launcher_tag, REPO)
             .into_iter()
             .map(|r| r.tag)
             .collect();
@@ -5510,7 +5577,7 @@ pub fn {f}("
             {"tag_name": "v2026.10.15", "assets": [{"name": asset, "browser_download_url": "good", "size": 1}]},
             {"tag_name": "v2026.10.14", "assets": [{"name": asset, "browser_download_url": "old", "size": 1}]},
         ]);
-        let releases = parse_releases(&list, Some(asset), is_game_tag);
+        let releases = parse_releases(&list, Some(asset), is_game_tag, REPO);
         assert!(releases.iter().all(|r| r.tag != "v2026.10.15.1"));
         assert_eq!(
             latest(&releases).map(|r| r.tag.as_str()),
@@ -5537,7 +5604,7 @@ pub fn {f}("
             {"tag_name": "v0.2.12", "prerelease": true, "assets": [{"name": asset, "browser_download_url": "a", "size": 1}]},
             {"tag_name": "v0.2.0", "assets": [{"name": asset, "browser_download_url": "s", "size": 1}]},
         ]);
-        let releases = parse_releases(&list, Some(asset), is_game_tag);
+        let releases = parse_releases(&list, Some(asset), is_game_tag, REPO);
         assert_eq!(
             releases.iter().map(|r| r.prerelease).collect::<Vec<_>>(),
             [false, true, false]
@@ -5702,6 +5769,7 @@ pub fn {f}("
         // Self-update compares releases with that version: this launcher's own release is no update.
         let r = |tag: String| Release {
             tag,
+            repo: REPO.into(),
             name: String::new(),
             body: String::new(),
             date: String::new(),
@@ -5722,6 +5790,7 @@ pub fn {f}("
     fn an_older_nightly_installs_as_a_rollback_with_a_warning() {
         let nightly = |tag: &str| Release {
             tag: tag.into(),
+            repo: REPO.into(),
             name: String::new(),
             body: String::new(),
             date: String::new(),
@@ -5777,6 +5846,7 @@ pub fn {f}("
     fn launchers_from_before_0_2_update_to_it() {
         let r = |tag: &str| Release {
             tag: tag.into(),
+            repo: REPO.into(),
             name: String::new(),
             body: String::new(),
             date: String::new(),
@@ -6083,7 +6153,7 @@ pub fn {f}("
             {"tag_name": "v2026.10.21", "prerelease": true, "assets": [{"name": asset, "browser_download_url": "d", "size": 1}]},
             {"tag_name": "v2026.10.19.15", "assets": [{"name": asset, "browser_download_url": "s", "size": 1}]},
         ]);
-        let releases = parse_releases(&list, Some(asset), is_game_tag);
+        let releases = parse_releases(&list, Some(asset), is_game_tag, REPO);
         let installed = ["v2026.10.19.15".to_string(), "v2026.10.12".to_string()];
         // A pre-release 0.2.0 is not an update; once published as the release, it is one.
         let offered = |releases: &[Release]| {
@@ -6180,6 +6250,7 @@ pub fn {f}("
     fn updates() {
         let r = |tag: &str| Release {
             tag: tag.into(),
+            repo: REPO.into(),
             name: String::new(),
             body: String::new(),
             date: String::new(),

@@ -16,7 +16,7 @@ MCP: none: the player's switch.
 
 ## `horizon-launcher versions`
 
-List Horizon releases, or the installed versions.
+List Horizon releases (this fork's and Horizon's own Nightlies), or the installed versions.
 
     horizon-launcher versions
 
@@ -26,7 +26,7 @@ MCP: `versions`.
 
 ## `horizon-launcher install`
 
-Download and install a release (a tag such as v2026.10.13, or "latest").
+Download and install a release (a tag such as nightly-2026-12-13-7ec3f5b or v2026.10.13, or "latest").
 
     horizon-launcher install <TAG>
 

@@ -629,6 +629,7 @@ mod tests {
     fn nightly_cards_put_plain_date_before_commit() {
         let release = Release {
             tag: "nightly-2026-11-07-4aa6854".into(),
+            repo: backend::REPO.into(),
             name: "Nightly 2026-11-07 · 4aa6854".into(),
             body: String::new(),
             date: "2026-11-07".into(),

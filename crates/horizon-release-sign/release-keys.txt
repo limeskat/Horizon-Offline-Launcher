@@ -1,4 +1,10 @@
-# The public keys Horizon Offline Launcher's releases are signed with (docs/security.md, "Signed updates"): one
-# base64 Ed25519 key per line. The launcher and horizon-server build these in and refuse a download no key here
-# signed. The private key exists only as the RELEASE_SIGNING_KEY secret of gerdaroot/Horizon-Offline-Launcher.
+# The public keys releases are signed with (docs/security.md, "Signed updates"): one base64 Ed25519 key
+# per line. The launcher and horizon-server build these in and refuse a download no key here signed.
+# This fork's key: launcher releases and game builds from gerdaroot/Horizon-Offline-Launcher, whose
+# RELEASE_SIGNING_KEY secret holds its private half.
 uzGcg2Sc1fAl26IpR2jEnhbmRhXTaiTyO9eWc2cpK1E=
+# Horizon's own release keys (horizon-rust/horizon, docs/security.md there): the launcher installs
+# Horizon's signed game Nightlies straight from upstream when they are newer than this fork's builds.
+# This fork's launcher releases always come from its own repository and tags, never these.
+MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=
+m++JJAsVOqwwVfOArWR4yvwctB7mxJbeapvFs2ZcUfw=

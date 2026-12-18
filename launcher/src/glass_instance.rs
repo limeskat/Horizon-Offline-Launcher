@@ -1079,6 +1079,7 @@ mod tests {
     fn release(tag: &str, nightly: bool, asset: bool) -> Release {
         Release {
             tag: tag.into(),
+            repo: backend::REPO.into(),
             name: String::new(),
             body: String::new(),
             date: String::new(),
