@@ -1119,6 +1119,20 @@ pub fn version_dir(tag: &str) -> PathBuf {
     versions_dir().join(tag)
 }
 
+/// The version's folder, or a player-facing error when it isn't there: the launcher's window can
+/// remember a version installed after its folder was removed from the data folder meanwhile.
+fn installed_version_dir(tag: &str) -> Result<PathBuf, String> {
+    let dir = version_dir(tag);
+    if dir.is_dir() {
+        Ok(dir)
+    } else {
+        Err(crate::i18n::trf(
+            "{version} is not installed",
+            &[("version", tag)],
+        ))
+    }
+}
+
 const COMPLETE: &str = ".installed";
 
 /// The mod API level of the game players run: the selected version's, else the newest installed
@@ -2504,7 +2518,7 @@ pub fn preparer(
 ) -> Result<(Preparer, PathBuf), String> {
     set_prepare_step(PrepareStep::Files);
     let version = game_version(tag);
-    let dir = version_dir(tag);
+    let dir = installed_version_dir(tag)?;
     let reused = horizon_prepare::artifacts::reuse_imported(&dir, &|line| log(line.to_string()))?;
     // A chosen jar file stands for the folder it is in.
     let chosen = match minecraft.is_file() {
@@ -2661,7 +2675,9 @@ pub fn preparer(
 /// preparer does it when it is not the launcher's and knows how; versions from before it read
 /// the sounds where the launcher's preparer puts them.
 pub fn sounds(tag: &str, minecraft: &Path, log: &dyn Fn(String)) {
-    let dir = version_dir(tag);
+    let Ok(dir) = installed_version_dir(tag) else {
+        return;
+    };
     let own = horizon_prepare::sources_sha256(&dir.join(PREPARER_CRATE)).as_deref()
         == Some(horizon_prepare::SOURCES_SHA256);
     let binary = preparer_binary(&dir).filter(|binary| {
@@ -3243,6 +3259,7 @@ pub fn client_as(tag: &str, who: Option<&account::Player>) -> Result<Command, St
     if let Some(error) = game_architecture_launch_error(tag) {
         return Err(error);
     }
+    installed_version_dir(tag)?;
     let session = match who {
         None => account::session_for_game(&game_home(), false).map_err(|e| e.to_string()),
         Some(who) => account::session_for_game_as(&game_home(), who),
@@ -4834,6 +4851,14 @@ mod tests {
             assert_eq!(dir.parent(), Some(default.as_path()));
             assert!(ascii(&dir));
         }
+    }
+
+    #[test]
+    fn a_missing_version_folder_is_reported_as_not_installed() {
+        let tag = format!("missing-version-{}", std::process::id());
+        let error = installed_version_dir(&tag).unwrap_err();
+        assert!(error.contains(&tag), "{error}");
+        assert!(!error.contains("No such file"), "{error}");
     }
 
     /// The game program's mod API level is its mark's; a program from before the mark (0.2.68
